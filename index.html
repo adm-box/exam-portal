@@ -8,16 +8,35 @@
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
   input, textarea { user-select: text; -webkit-user-select: text; }
   body { font-family: "Segoe UI", Arial, sans-serif; background: #f4f6fa; color: #1e293b; margin: 0; padding: 20px; position: relative; min-height: 100vh; }
-  .card { max-width: 780px; margin: 0 auto; background: #fff; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.08); padding: 24px 28px; position: relative; z-index: 2; transition: filter 0.15s ease; }
+  .card { max-width: 820px; margin: 0 auto; background: #fff; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.08); padding: 24px 28px; position: relative; z-index: 2; transition: filter 0.15s ease; }
   .blurred { filter: blur(14px); pointer-events: none; }
-  .hdr { background: #183059; color: #fff; padding: 14px 20px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  .hdr { background: #183059; color: #fff; padding: 14px 20px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
   .timer { font-size: 1.1rem; font-weight: 700; background: #d97706; padding: 4px 12px; border-radius: 6px; }
-  .item { padding: 10px 0 18px; }
+
+  /* Question Navigation Grid (Current Section Only) */
+  #qNavWrap { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; padding: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }
+  .qNavBtn {
+    width: 34px; height: 32px; padding: 0; font-size: 0.82rem; font-weight: 600;
+    border-radius: 5px; border: 1px solid #cbd5e1; background: #fff; color: #334155; cursor: pointer;
+  }
+  .qNavBtn.answered { background: #16a34a; color: #fff; border-color: #15803d; }
+  .qNavBtn.current { outline: 2px solid #183059; outline-offset: 1px; font-weight: 800; }
+
+  .passageBox {
+    background: #f8fafc; border-left: 4px solid #183059; padding: 12px 16px; margin-bottom: 14px;
+    border-radius: 6px; max-height: 260px; overflow-y: auto; white-space: pre-wrap; font-size: 0.94rem; line-height: 1.5;
+  }
+  .qImgBox { text-align: center; margin-bottom: 14px; }
+  .qImgBox img { max-width: 100%; max-height: 380px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; }
+
+  .item { padding: 6px 0 14px; }
   .item p { margin: 0 0 14px; font-weight: 600; font-size: 1.05rem; line-height: 1.5; }
   .opt { display: block; padding: 10px 12px; margin: 8px 0; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; }
   .opt:hover { background: #f1f5f9; }
-  button { background: #183059; color: #fff; border: none; padding: 11px 22px; border-radius: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; }
-  button.secondary { background: #475569; margin-right: 8px; }
+  .navRow { margin-top: 16px; display: flex; justify-content: space-between; align-items: center; }
+  button { background: #183059; color: #fff; border: none; padding: 10px 20px; border-radius: 6px; font-size: 0.96rem; font-weight: 600; cursor: pointer; }
+  button.secondary { background: #475569; }
+  button.finishSec { background: #b45309; }
   button:disabled { opacity: .45; cursor: not-allowed; }
   .warn { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; padding: 10px 14px; border-radius: 6px; margin-bottom: 12px; display: none; }
   .ok { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; padding: 12px 14px; border-radius: 6px; margin-bottom: 12px; }
@@ -61,7 +80,6 @@
 <div id="camPreviewBox"><video id="camVideo" autoplay playsinline muted></video><div id="camDot"></div></div>
 <canvas id="snapCanvas" width="320" height="240" style="display:none;"></canvas>
 
-<!-- Fullscreen Exit Overlay -->
 <div id="fsOverlay">
   <div class="modal">
     <h3 style="margin-top:0;color:#991b1b;">Fullscreen Required</h3>
@@ -111,11 +129,21 @@
   </div>
   <div id="netWarn" class="warn">Connection lost — keep answering normally. Your answers and timer are saved locally and will auto-upload when internet returns.</div>
   <div id="camWarn" class="warn">Camera feed lost! Please keep your webcam turned on during the exam.</div>
+
+  <!-- Numbered Question Buttons (Green = Answered, Blue Outline = Current) -->
+  <div id="qNavWrap"></div>
+
   <div id="itemsWrap"></div>
-  <div style="margin-top:16px;display:flex;justify-content:flex-end;">
-    <button id="nextBtn" onclick="nextStep()">Next Question</button>
+
+  <div class="navRow">
+    <button class="secondary" id="prevQBtn" onclick="goPrevQ()">Previous Question</button>
+    <div>
+      <button id="nextQBtn" onclick="goNextQ()" style="margin-right:8px;">Next Question</button>
+      <button class="finishSec" id="nextSecBtn" onclick="confirmAdvanceSection()">Finish Section</button>
+    </div>
   </div>
-  <div class="helpBox" style="margin-top:20px;font-size:0.8rem;">
+
+  <div class="helpBox" style="margin-top:18px;font-size:0.8rem;">
     <strong>Quick Help:</strong> <em>Disconnected?</em> Keep answering—progress saves locally. &nbsp;|&nbsp;
     <em>Screen frozen?</em> Press <strong>F5</strong> to reload and resume. &nbsp;|&nbsp;
     <em>PC shut down?</em> Reopen this exact link in the same browser to continue.
@@ -130,7 +158,7 @@
 
 <script>
 const API_URL = "https://script.google.com/macros/s/AKfycbw-tMCI8HGgyGOyjoMSuRD2obAeOSbpofkgWAhebJXN5BvCjos_SbS66LiEyITdN54x/exec";
-const STORE_KEY = "EXAM_STATE_V3";
+const STORE_KEY = "EXAM_STATE_V4";
 const SNAP_INTERVAL_MS = 3 * 60 * 1000;
 const MAX_SNAPSHOTS = 15;
 
@@ -169,14 +197,10 @@ document.addEventListener("keydown", e => {
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (examActive && document.hidden) {
-    logViolation("TAB_SWITCH", "Left exam tab or minimized window");
-  }
+  if (examActive && document.hidden) logViolation("TAB_SWITCH", "Left exam tab or minimized window");
 });
 window.addEventListener("blur", () => {
-  if (examActive) {
-    logViolation("WINDOW_BLUR", "Switched window (Alt+Tab / clicked outside)");
-  }
+  if (examActive) logViolation("WINDOW_BLUR", "Switched window (Alt+Tab / clicked outside)");
 });
 
 document.addEventListener("fullscreenchange", () => {
@@ -347,20 +371,70 @@ async function startExam() {
   }
 }
 
+function renderQNav() {
+  const sec = state.sections[state.secIdx];
+  const nav = document.getElementById("qNavWrap");
+  nav.innerHTML = "";
+  sec.items.forEach((it, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = idx + 1;
+    btn.className = "qNavBtn";
+    if (state.answers[it.code] && String(state.answers[it.code]).trim() !== "") {
+      btn.classList.add("answered");
+    }
+    if (idx === state.qIdx) {
+      btn.classList.add("current");
+    }
+    btn.onclick = () => {
+      state.qIdx = idx;
+      saveState();
+      window.scrollTo(0, 0);
+      renderCurrentQuestion();
+    };
+    nav.appendChild(btn);
+  });
+}
+
 function renderCurrentQuestion() {
   const sec = state.sections[state.secIdx];
   const it = sec.items[state.qIdx];
+  const isFirstQ = state.qIdx === 0;
   const isLastQ = state.qIdx === sec.items.length - 1;
   const isLastSec = state.secIdx === state.sections.length - 1;
 
   document.getElementById("secTitle").textContent = sec.title;
   document.getElementById("secMeta").textContent =
     `Section ${state.secIdx + 1} of ${state.sections.length}  •  Question ${state.qIdx + 1} of ${sec.items.length}`;
-  document.getElementById("nextBtn").textContent =
-    isLastQ && isLastSec ? "Submit Final Exam" : (isLastQ ? "Next Section" : "Next Question");
+
+  document.getElementById("prevQBtn").disabled = isFirstQ;
+  document.getElementById("nextQBtn").disabled = isLastQ;
+  document.getElementById("nextSecBtn").textContent = isLastSec ? "Submit Final Exam" : "Finish Section";
+
+  renderQNav();
 
   const wrap = document.getElementById("itemsWrap");
   wrap.innerHTML = "";
+
+  // Show Reading Comprehension passage / help text if present
+  if (it.passage && it.passage.trim() !== "") {
+    const pBox = document.createElement("div");
+    pBox.className = "passageBox";
+    pBox.textContent = it.passage;
+    wrap.appendChild(pBox);
+  }
+
+  // Show ICAR-60 image if present
+  if (it.imageUrl && it.imageUrl.trim() !== "") {
+    const iBox = document.createElement("div");
+    iBox.className = "qImgBox";
+    const img = document.createElement("img");
+    img.src = it.imageUrl;
+    img.alt = "Question figure";
+    iBox.appendChild(img);
+    wrap.appendChild(iBox);
+  }
+
   const div = document.createElement("div");
   div.className = "item";
   const p = document.createElement("p");
@@ -370,7 +444,11 @@ function renderCurrentQuestion() {
   if (it.type === "TEXT") {
     const ta = document.createElement("textarea");
     ta.value = state.answers[it.code] || "";
-    ta.oninput = () => { state.answers[it.code] = ta.value; saveState(); };
+    ta.oninput = () => {
+      state.answers[it.code] = ta.value;
+      saveState();
+      renderQNav();
+    };
     div.appendChild(ta);
   } else {
     it.options.forEach(opt => {
@@ -379,7 +457,11 @@ function renderCurrentQuestion() {
       const r = document.createElement("input");
       r.type = "radio"; r.name = it.code; r.value = opt;
       r.checked = state.answers[it.code] === opt;
-      r.onchange = () => { state.answers[it.code] = opt; saveState(); };
+      r.onchange = () => {
+        state.answers[it.code] = opt;
+        saveState();
+        renderQNav(); // immediately turns button green!
+      };
       lbl.appendChild(r);
       lbl.appendChild(document.createTextNode(" " + opt));
       div.appendChild(lbl);
@@ -400,16 +482,31 @@ function tickTimer() {
   if (left <= 0) { clearInterval(timerInt); advanceSection(); }
 }
 
-function nextStep() {
+function goPrevQ() {
+  if (state.qIdx > 0) {
+    state.qIdx--;
+    saveState();
+    window.scrollTo(0, 0);
+    renderCurrentQuestion();
+  }
+}
+
+function goNextQ() {
   const sec = state.sections[state.secIdx];
   if (state.qIdx < sec.items.length - 1) {
     state.qIdx++;
     saveState();
     window.scrollTo(0, 0);
     renderCurrentQuestion();
-  } else {
-    advanceSection();
   }
+}
+
+function confirmAdvanceSection() {
+  const isLastSec = state.secIdx === state.sections.length - 1;
+  const msg = isLastSec
+    ? "Are you sure you want to submit your final exam? You cannot change your answers afterward."
+    : "Are you sure you want to finish this section? You will NOT be able to return to this section.";
+  if (confirm(msg)) advanceSection();
 }
 
 function advanceSection() {

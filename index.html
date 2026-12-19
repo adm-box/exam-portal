@@ -7,43 +7,122 @@
 <style>
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
   input, textarea { user-select: text; -webkit-user-select: text; }
-  body { font-family: "Segoe UI", Arial, sans-serif; background: #f4f6fa; color: #1e293b; margin: 0; padding: 20px; }
-  .card { max-width: 820px; margin: 0 auto; background: #fff; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.08); padding: 24px 28px; }
+  body { font-family: "Segoe UI", Arial, sans-serif; background: #f4f6fa; color: #1e293b; margin: 0; padding: 20px; position: relative; min-height: 100vh; }
+  .card { max-width: 780px; margin: 0 auto; background: #fff; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.08); padding: 24px 28px; position: relative; z-index: 2; transition: filter 0.15s ease; }
+  .blurred { filter: blur(14px); pointer-events: none; }
   .hdr { background: #183059; color: #fff; padding: 14px 20px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
-  .timer { font-size: 1.15rem; font-weight: 700; background: #d97706; padding: 4px 12px; border-radius: 6px; }
-  .item { padding: 14px 0; border-bottom: 1px solid #e2e8f0; }
-  .item p { margin: 0 0 8px; font-weight: 600; }
-  .opt { display: block; padding: 6px 10px; margin: 4px 0; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; }
+  .timer { font-size: 1.1rem; font-weight: 700; background: #d97706; padding: 4px 12px; border-radius: 6px; }
+  .item { padding: 10px 0 18px; }
+  .item p { margin: 0 0 14px; font-weight: 600; font-size: 1.05rem; line-height: 1.5; }
+  .opt { display: block; padding: 10px 12px; margin: 8px 0; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; }
   .opt:hover { background: #f1f5f9; }
   button { background: #183059; color: #fff; border: none; padding: 11px 22px; border-radius: 6px; font-size: 1rem; font-weight: 600; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.secondary { background: #475569; margin-right: 8px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
   .warn { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; padding: 10px 14px; border-radius: 6px; margin-bottom: 12px; display: none; }
-  .ok { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; padding: 14px; border-radius: 6px; }
-  textarea { width: 100%; min-height: 70px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: inherit; }
+  .ok { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; padding: 12px 14px; border-radius: 6px; margin-bottom: 12px; }
+  .helpBox { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 16px; margin-top: 18px; font-size: 0.9rem; line-height: 1.45; }
+  .helpBox h4 { margin: 0 0 8px; color: #183059; font-size: 0.95rem; }
+  .helpBox ul { margin: 0; padding-left: 18px; }
+  .helpBox li { margin-bottom: 6px; }
+  textarea { width: 100%; min-height: 90px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: inherit; font-size: 1rem; }
+
+  #loginCamBox { display: none; margin: 12px 0; text-align: center; }
+  #loginCamVideo { width: 260px; height: 195px; border-radius: 8px; border: 2px solid #183059; background: #000; object-fit: cover; transform: scaleX(-1); }
+
+  #watermarkLayer {
+    position: fixed; inset: 0; pointer-events: none; z-index: 9998;
+    overflow: hidden; display: none; opacity: 0.14; background-repeat: repeat;
+  }
+
+  #fsOverlay {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.78);
+    display: none; align-items: center; justify-content: center; z-index: 10001;
+  }
+  #fsOverlay .modal {
+    background: #fff; padding: 26px 30px; border-radius: 10px; max-width: 440px; text-align: center;
+    box-shadow: 0 12px 32px rgba(0,0,0,.35);
+  }
+
+  #camPreviewBox {
+    position: fixed; bottom: 14px; right: 14px; width: 140px; height: 105px;
+    border-radius: 8px; overflow: hidden; border: 2px solid #183059;
+    background: #000; z-index: 9999; display: none;
+    box-shadow: 0 4px 12px rgba(0,0,0,.25);
+  }
+  #camVideo { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  #camDot { position: absolute; top: 6px; left: 6px; width: 9px; height: 9px; background: #ef4444; border-radius: 50%; }
+  #vBadge { font-size: .78rem; background: #991b1b; color: #fff; padding: 3px 8px; border-radius: 4px; margin-left: 8px; display: none; }
 </style>
 </head>
 <body oncontextmenu="return false;">
 
+<div id="watermarkLayer"></div>
+<div id="camPreviewBox"><video id="camVideo" autoplay playsinline muted></video><div id="camDot"></div></div>
+<canvas id="snapCanvas" width="320" height="240" style="display:none;"></canvas>
+
+<!-- Fullscreen Exit Overlay -->
+<div id="fsOverlay">
+  <div class="modal">
+    <h3 style="margin-top:0;color:#991b1b;">Fullscreen Required</h3>
+    <p>You exited fullscreen mode. This violation has been recorded. Return to fullscreen to continue your exam.</p>
+    <button onclick="reenterFullscreen()">Return to Fullscreen</button>
+  </div>
+</div>
+
+<!-- LOGIN & CAMERA TEST VIEW -->
 <div class="card" id="loginView">
   <div class="hdr"><span>Admissions Examination Portal</span></div>
-  <p>Enter your <strong>one-time access password</strong> to begin. Once submitted, this password cannot be reused.</p>
+  <p>Before starting, please <strong>test your camera</strong> to make sure your face is clearly visible (not blank or covered), then enter your <strong>one-time access password</strong>.</p>
   <div id="loginErr" class="warn"></div>
+  <div id="camStatusOk" class="ok" style="display:none;"></div>
+
+  <div id="loginCamBox">
+    <video id="loginCamVideo" autoplay playsinline muted></video>
+  </div>
+
   <input id="pwInput" type="password" placeholder="Enter one-time password" style="width:100%;padding:11px;font-size:1rem;margin-bottom:12px;border:1px solid #cbd5e1;border-radius:6px;">
-  <button id="startBtn" onclick="startExam()">Unlock &amp; Start Exam</button>
+  <div>
+    <button class="secondary" id="testCamBtn" onclick="testCamera()">1. Test Camera</button>
+    <button id="startBtn" onclick="startExam()" disabled>2. Unlock &amp; Start Exam</button>
+  </div>
+
+  <div class="helpBox">
+    <h4>Important: What to Do If You Have Technical Issues</h4>
+    <ul>
+      <li><strong>If your internet disconnects:</strong> Do <strong>not</strong> close the browser tab. Keep answering normally—your answers, timer, and proctoring logs are saved automatically on your device. Once your internet reconnects, your final exam will upload automatically.</li>
+      <li><strong>If your screen freezes:</strong> Wait 10–15 seconds first. If it stays frozen, press <strong>F5</strong> (or click the browser Refresh button) to reload this exact link. Your progress and remaining time will resume automatically.</li>
+      <li><strong>If your PC shuts down or restarts:</strong> Turn your computer back on, open the <strong>same browser</strong>, and go back to this exact exam link. Your exam will resume where you left off. <em>Do not clear your browser history/data or switch to Incognito mode.</em></li>
+    </ul>
+  </div>
 </div>
 
+<!-- EXAM VIEW -->
 <div class="card" id="examView" style="display:none;">
   <div class="hdr">
-    <div><div id="secTitle" style="font-weight:700;font-size:1.05rem;"></div><div id="secMeta" style="font-size:.82rem;opacity:.85;"></div></div>
-    <div class="timer" id="timerBox">00:00</div>
+    <div>
+      <div id="secTitle" style="font-weight:700;font-size:1.05rem;"></div>
+      <div id="secMeta" style="font-size:.82rem;opacity:.85;"></div>
+    </div>
+    <div style="display:flex;align-items:center;">
+      <div class="timer" id="timerBox">00:00</div>
+      <span id="vBadge">Violations: 0</span>
+    </div>
   </div>
   <div id="netWarn" class="warn">Connection lost — keep answering normally. Your answers and timer are saved locally and will auto-upload when internet returns.</div>
+  <div id="camWarn" class="warn">Camera feed lost! Please keep your webcam turned on during the exam.</div>
   <div id="itemsWrap"></div>
-  <div style="margin-top:20px;display:flex;justify-content:flex-end;">
-    <button id="nextBtn" onclick="nextSection()">Save &amp; Proceed to Next Section</button>
+  <div style="margin-top:16px;display:flex;justify-content:flex-end;">
+    <button id="nextBtn" onclick="nextStep()">Next Question</button>
+  </div>
+  <div class="helpBox" style="margin-top:20px;font-size:0.8rem;">
+    <strong>Quick Help:</strong> <em>Disconnected?</em> Keep answering—progress saves locally. &nbsp;|&nbsp;
+    <em>Screen frozen?</em> Press <strong>F5</strong> to reload and resume. &nbsp;|&nbsp;
+    <em>PC shut down?</em> Reopen this exact link in the same browser to continue.
   </div>
 </div>
 
+<!-- DONE VIEW -->
 <div class="card" id="doneView" style="display:none;">
   <div class="hdr"><span>Exam Complete</span></div>
   <div id="doneMsg" class="ok">Your exam is finished and locked.</div>
@@ -51,97 +130,262 @@
 
 <script>
 const API_URL = "https://script.google.com/macros/s/AKfycbw-tMCI8HGgyGOyjoMSuRD2obAeOSbpofkgWAhebJXN5BvCjos_SbS66LiEyITdN54x/exec";
-const STORE_KEY = "EXAM_STATE_V1";
+const STORE_KEY = "EXAM_STATE_V3";
+const SNAP_INTERVAL_MS = 3 * 60 * 1000;
+const MAX_SNAPSHOTS = 15;
+
 let state = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
 let timerInt = null;
+let snapInt = null;
+let camStream = null;
+let cameraVerified = false;
+let examActive = false;
 
-document.addEventListener("copy", e => { if (!isInput(e.target)) e.preventDefault(); });
-document.addEventListener("cut", e => { if (!isInput(e.target)) e.preventDefault(); });
+function logViolation(type, detail) {
+  if (!examActive || !state) return;
+  if (!state.violations) state.violations = [];
+  state.violations.push({
+    time: new Date().toLocaleTimeString(),
+    type,
+    detail: detail || ""
+  });
+  saveState();
+  const badge = document.getElementById("vBadge");
+  if (badge) {
+    badge.style.display = "inline-block";
+    badge.textContent = `Violations: ${state.violations.length}`;
+  }
+}
+
+function isInput(el) { return el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA"); }
+document.addEventListener("copy", e => { if (!isInput(e.target)) { e.preventDefault(); logViolation("COPY_ATTEMPT", "Blocked copy"); } });
+document.addEventListener("cut", e => { if (!isInput(e.target)) { e.preventDefault(); logViolation("CUT_ATTEMPT", "Blocked cut"); } });
+document.addEventListener("paste", e => { if (!isInput(e.target)) { e.preventDefault(); logViolation("PASTE_ATTEMPT", "Blocked paste"); } });
 document.addEventListener("keydown", e => {
-  if ((e.ctrlKey || e.metaKey) && ["c","u","s","p","a"].includes(e.key.toLowerCase()) && !isInput(e.target)) {
+  if ((e.ctrlKey || e.metaKey) && ["c","v","x","u","s","p","a"].includes(e.key.toLowerCase()) && !isInput(e.target)) {
     e.preventDefault();
+    logViolation("SHORTCUT_BLOCKED", `Ctrl+${e.key.toUpperCase()}`);
   }
 });
-function isInput(el) { return el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA"); }
 
-window.addEventListener("offline", () => toggleNetWarn(true));
-window.addEventListener("online", () => { toggleNetWarn(false); if (state && state.pendingSubmit) trySubmit(); });
-function toggleNetWarn(show) { const el = document.getElementById("netWarn"); if (el) el.style.display = show ? "block" : "none"; }
-
-window.addEventListener("load", () => {
-  if (state && state.pendingSubmit) { showView("doneView"); trySubmit(); return; }
-  if (state && state.sections && !state.submitted) { showView("examView"); renderSection(); }
+document.addEventListener("visibilitychange", () => {
+  if (examActive && document.hidden) {
+    logViolation("TAB_SWITCH", "Left exam tab or minimized window");
+  }
+});
+window.addEventListener("blur", () => {
+  if (examActive) {
+    logViolation("WINDOW_BLUR", "Switched window (Alt+Tab / clicked outside)");
+  }
 });
 
+document.addEventListener("fullscreenchange", () => {
+  if (!examActive) return;
+  const inFS = !!document.fullscreenElement;
+  const examCard = document.getElementById("examView");
+  const overlay = document.getElementById("fsOverlay");
+  if (!inFS) {
+    examCard.classList.add("blurred");
+    overlay.style.display = "flex";
+    logViolation("EXIT_FULLSCREEN", "Exited fullscreen mode");
+  } else {
+    examCard.classList.remove("blurred");
+    overlay.style.display = "none";
+  }
+});
+
+async function reenterFullscreen() {
+  try { await document.documentElement.requestFullscreen(); } catch (_) {}
+}
+
+window.addEventListener("offline", () => toggleWarn("netWarn", true));
+window.addEventListener("online", () => { toggleWarn("netWarn", false); if (state && state.pendingSubmit) trySubmit(); });
+function toggleWarn(id, show) { const el = document.getElementById(id); if (el) el.style.display = show ? "block" : "none"; }
+
+window.addEventListener("load", async () => {
+  if (state && state.pendingSubmit) { showView("doneView"); trySubmit(); return; }
+  if (state && state.sections && !state.submitted) {
+    examActive = true;
+    await initCamera().catch(() => { toggleWarn("camWarn", true); logViolation("CAMERA_LOST", "Camera unavailable on resume"); });
+    applyWatermark(state.watermarkText || state.password);
+    showView("examView");
+    renderCurrentQuestion();
+    startSnapshots();
+    if (!document.fullscreenElement) {
+      document.getElementById("examView").classList.add("blurred");
+      document.getElementById("fsOverlay").style.display = "flex";
+    }
+  }
+});
+
+async function testCamera() {
+  const errEl = document.getElementById("loginErr");
+  const okEl = document.getElementById("camStatusOk");
+  errEl.style.display = "none";
+  okEl.style.display = "none";
+  cameraVerified = false;
+  document.getElementById("startBtn").disabled = true;
+
+  try {
+    await initCamera();
+    const loginVid = document.getElementById("loginCamVideo");
+    loginVid.srcObject = camStream;
+    document.getElementById("loginCamBox").style.display = "block";
+
+    await new Promise(r => setTimeout(r, 800));
+    const canvas = document.getElementById("snapCanvas");
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(loginVid, 0, 0, canvas.width, canvas.height);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+    let sum = 0, count = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      sum += (data[i] + data[i + 1] + data[i + 2]) / 3;
+      count++;
+    }
+    if ((sum / count) < 12) {
+      showErr("Your camera appears blank or completely dark. Please uncover your lens or check your camera selection, then test again.");
+      return;
+    }
+
+    cameraVerified = true;
+    okEl.textContent = "Camera verified! Your video feed looks good. Enter your password and click Unlock & Start Exam.";
+    okEl.style.display = "block";
+    document.getElementById("startBtn").disabled = false;
+  } catch (e) {
+    showErr("Could not access your camera. Please allow camera permissions in your browser and try again.");
+  }
+}
+
+async function initCamera() {
+  if (camStream && camStream.active) return;
+  camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 }, audio: false });
+  document.getElementById("camVideo").srcObject = camStream;
+  toggleWarn("camWarn", false);
+}
+
+function takeSnapshot() {
+  if (!state || !camStream) { logViolation("CAMERA_MISSING", "No active video track"); return; }
+  if (!state.snapshots) state.snapshots = [];
+  if (state.snapshots.length >= MAX_SNAPSHOTS) return;
+  const vid = document.getElementById("camVideo");
+  const canvas = document.getElementById("snapCanvas");
+  canvas.getContext("2d").drawImage(vid, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.55);
+  const ts = new Date().toISOString().replace(/[:.]/g, "-");
+  state.snapshots.push({ ts, dataUrl });
+  saveState();
+}
+
+function startSnapshots() {
+  if (snapInt) clearInterval(snapInt);
+  setTimeout(takeSnapshot, 5000);
+  snapInt = setInterval(takeSnapshot, SNAP_INTERVAL_MS);
+}
+
+function stopCamera() {
+  if (snapInt) clearInterval(snapInt);
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  document.getElementById("camPreviewBox").style.display = "none";
+}
+
+function applyWatermark(text) {
+  const safe = String(text).replace(/[<>&"']/g, "");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160">
+    <text x="20" y="95" fill="#183059" font-family="Arial,sans-serif" font-size="16" font-weight="bold"
+      transform="rotate(-24 160 80)">${safe}</text>
+  </svg>`;
+  const layer = document.getElementById("watermarkLayer");
+  layer.style.backgroundImage = `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
+  layer.style.display = "block";
+}
+
 async function startExam() {
+  if (!cameraVerified) return showErr("Please test and verify your camera first.");
   const pw = document.getElementById("pwInput").value.trim();
   if (!pw) return showErr("Please enter your password.");
   document.getElementById("startBtn").disabled = true;
+
   try {
     const res = await fetch(API_URL, {
       method: "POST",
       body: JSON.stringify({ action: "login", password: pw, resumeToken: state ? state.sessionToken : "" })
     });
     const data = await res.json();
-    if (!data.ok) { document.getElementById("startBtn").disabled = false; return showErr(data.error); }
+    if (!data.ok) {
+      document.getElementById("startBtn").disabled = false;
+      return showErr(data.error);
+    }
 
+    const wm = `${data.examineeNumber || pw} | ${data.email || data.examType}`;
     state = {
       password: pw,
       sessionToken: data.sessionToken,
       examType: data.examType,
+      watermarkText: wm,
       sections: data.sections,
       secIdx: 0,
+      qIdx: 0,
       secEndMs: Date.now() + data.sections[0].minutes * 60000,
       answers: {},
+      snapshots: [],
+      violations: [],
       pendingSubmit: false,
       submitted: false
     };
     saveState();
+    examActive = true;
+    document.getElementById("camPreviewBox").style.display = "block";
+    applyWatermark(wm);
     try { await document.documentElement.requestFullscreen(); } catch (_) {}
     showView("examView");
-    renderSection();
+    renderCurrentQuestion();
+    startSnapshots();
   } catch (err) {
     document.getElementById("startBtn").disabled = false;
     showErr("Could not reach the server. Check your internet and try again.");
   }
 }
 
-function renderSection() {
+function renderCurrentQuestion() {
   const sec = state.sections[state.secIdx];
+  const it = sec.items[state.qIdx];
+  const isLastQ = state.qIdx === sec.items.length - 1;
+  const isLastSec = state.secIdx === state.sections.length - 1;
+
   document.getElementById("secTitle").textContent = sec.title;
-  document.getElementById("secMeta").textContent = `Section ${state.secIdx + 1} of ${state.sections.length}`;
+  document.getElementById("secMeta").textContent =
+    `Section ${state.secIdx + 1} of ${state.sections.length}  •  Question ${state.qIdx + 1} of ${sec.items.length}`;
   document.getElementById("nextBtn").textContent =
-    state.secIdx === state.sections.length - 1 ? "Submit Final Exam" : "Save & Proceed to Next Section";
+    isLastQ && isLastSec ? "Submit Final Exam" : (isLastQ ? "Next Section" : "Next Question");
 
   const wrap = document.getElementById("itemsWrap");
   wrap.innerHTML = "";
-  sec.items.forEach((it, idx) => {
-    const div = document.createElement("div");
-    div.className = "item";
-    const p = document.createElement("p");
-    p.textContent = `${idx + 1}. ${it.prompt}`;
-    div.appendChild(p);
+  const div = document.createElement("div");
+  div.className = "item";
+  const p = document.createElement("p");
+  p.textContent = `${state.qIdx + 1}. ${it.prompt}`;
+  div.appendChild(p);
 
-    if (it.type === "TEXT") {
-      const ta = document.createElement("textarea");
-      ta.value = state.answers[it.code] || "";
-      ta.oninput = () => { state.answers[it.code] = ta.value; saveState(); };
-      div.appendChild(ta);
-    } else {
-      it.options.forEach(opt => {
-        const lbl = document.createElement("label");
-        lbl.className = "opt";
-        const r = document.createElement("input");
-        r.type = "radio"; r.name = it.code; r.value = opt;
-        r.checked = state.answers[it.code] === opt;
-        r.onchange = () => { state.answers[it.code] = opt; saveState(); };
-        lbl.appendChild(r);
-        lbl.appendChild(document.createTextNode(" " + opt));
-        div.appendChild(lbl);
-      });
-    }
-    wrap.appendChild(div);
-  });
+  if (it.type === "TEXT") {
+    const ta = document.createElement("textarea");
+    ta.value = state.answers[it.code] || "";
+    ta.oninput = () => { state.answers[it.code] = ta.value; saveState(); };
+    div.appendChild(ta);
+  } else {
+    it.options.forEach(opt => {
+      const lbl = document.createElement("label");
+      lbl.className = "opt";
+      const r = document.createElement("input");
+      r.type = "radio"; r.name = it.code; r.value = opt;
+      r.checked = state.answers[it.code] === opt;
+      r.onchange = () => { state.answers[it.code] = opt; saveState(); };
+      lbl.appendChild(r);
+      lbl.appendChild(document.createTextNode(" " + opt));
+      div.appendChild(lbl);
+    });
+  }
+  wrap.appendChild(div);
 
   if (timerInt) clearInterval(timerInt);
   tickTimer();
@@ -153,20 +397,39 @@ function tickTimer() {
   const m = String(Math.floor(left / 60)).padStart(2, "0");
   const s = String(left % 60).padStart(2, "0");
   document.getElementById("timerBox").textContent = `${m}:${s}`;
-  if (left <= 0) { clearInterval(timerInt); nextSection(); }
+  if (left <= 0) { clearInterval(timerInt); advanceSection(); }
 }
 
-function nextSection() {
+function nextStep() {
+  const sec = state.sections[state.secIdx];
+  if (state.qIdx < sec.items.length - 1) {
+    state.qIdx++;
+    saveState();
+    window.scrollTo(0, 0);
+    renderCurrentQuestion();
+  } else {
+    advanceSection();
+  }
+}
+
+function advanceSection() {
   if (state.secIdx < state.sections.length - 1) {
     state.secIdx++;
+    state.qIdx = 0;
     state.secEndMs = Date.now() + state.sections[state.secIdx].minutes * 60000;
     saveState();
     window.scrollTo(0, 0);
-    renderSection();
+    renderCurrentQuestion();
   } else {
+    examActive = false;
     clearInterval(timerInt);
+    takeSnapshot();
     state.pendingSubmit = true;
     saveState();
+    stopCamera();
+    document.getElementById("watermarkLayer").style.display = "none";
+    document.getElementById("fsOverlay").style.display = "none";
+    document.getElementById("examView").classList.remove("blurred");
     showView("doneView");
     trySubmit();
   }
@@ -174,7 +437,7 @@ function nextSection() {
 
 async function trySubmit() {
   const msg = document.getElementById("doneMsg");
-  msg.textContent = "Uploading your responses securely...";
+  msg.textContent = "Uploading your responses, violations log, and proctoring snapshots...";
   try {
     const res = await fetch(API_URL, {
       method: "POST",
@@ -182,7 +445,9 @@ async function trySubmit() {
         action: "submit",
         password: state.password,
         sessionToken: state.sessionToken,
-        answers: state.answers
+        answers: state.answers,
+        snapshots: state.snapshots || [],
+        violations: state.violations || []
       })
     });
     const data = await res.json();

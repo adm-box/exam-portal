@@ -13,7 +13,6 @@
   .hdr { background: #183059; color: #fff; padding: 14px 20px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
   .timer { font-size: 1.1rem; font-weight: 700; background: #d97706; padding: 4px 12px; border-radius: 6px; }
 
-  /* Question Navigation Grid (Current Section Only) */
   #qNavWrap { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; padding: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }
   .qNavBtn {
     width: 34px; height: 32px; padding: 0; font-size: 0.82rem; font-weight: 600;
@@ -44,6 +43,7 @@
   .helpBox h4 { margin: 0 0 8px; color: #183059; font-size: 0.95rem; }
   .helpBox ul { margin: 0; padding-left: 18px; }
   .helpBox li { margin-bottom: 6px; }
+  input.field { width: 100%; padding: 11px; font-size: 1rem; margin-bottom: 10px; border: 1px solid #cbd5e1; border-radius: 6px; }
   textarea { width: 100%; min-height: 90px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: inherit; font-size: 1rem; }
 
   #loginCamBox { display: none; margin: 12px 0; text-align: center; }
@@ -54,11 +54,11 @@
     overflow: hidden; display: none; opacity: 0.14; background-repeat: repeat;
   }
 
-  #fsOverlay {
+  #fsOverlay, #confirmSecOverlay {
     position: fixed; inset: 0; background: rgba(15, 23, 42, 0.78);
     display: none; align-items: center; justify-content: center; z-index: 10001;
   }
-  #fsOverlay .modal {
+  .modal {
     background: #fff; padding: 26px 30px; border-radius: 10px; max-width: 440px; text-align: center;
     box-shadow: 0 12px 32px rgba(0,0,0,.35);
   }
@@ -88,19 +88,20 @@
   </div>
 </div>
 
-<div id="confirmSecOverlay" style="position:fixed;inset:0;background:rgba(15,23,42,0.72);display:none;align-items:center;justify-content:center;z-index:10002;">
-  <div style="background:#fff;padding:24px 28px;border-radius:10px;max-width:420px;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.35);">
+<div id="confirmSecOverlay">
+  <div class="modal">
     <h3 style="margin-top:0;color:#183059;">Confirm Action</h3>
     <p id="confirmSecMsg" style="margin-bottom:18px;"></p>
     <button class="secondary" onclick="closeSecConfirm()" style="margin-right:8px;">Cancel</button>
     <button onclick="proceedConfirmedSection()">Yes, Proceed</button>
   </div>
 </div>
- 
+
 <!-- LOGIN & CAMERA TEST VIEW -->
 <div class="card" id="loginView">
   <div class="hdr"><span>Admissions Examination Portal</span></div>
-  <p>Before starting, please <strong>test your camera</strong> to make sure your face is clearly visible (not blank or covered), then enter your <strong>one-time access password</strong>.</p>
+  <p style="margin-top:0;font-size:0.92rem;color:#475569;">SMART-ER 2027 &nbsp;|&nbsp; <strong>CORE</strong> (Character, Orientation, Reflection, and Evaluation)</p>
+  <p>Before starting, please <strong>test your camera</strong> to confirm your face is clearly visible, then enter both your <strong>Examinee ID</strong> and your <strong>one-time access password</strong>.</p>
   <div id="loginErr" class="warn"></div>
   <div id="camStatusOk" class="ok" style="display:none;"></div>
 
@@ -108,8 +109,9 @@
     <video id="loginCamVideo" autoplay playsinline muted></video>
   </div>
 
-  <input id="pwInput" type="password" placeholder="Enter one-time password" style="width:100%;padding:11px;font-size:1rem;margin-bottom:12px;border:1px solid #cbd5e1;border-radius:6px;">
-  <div>
+  <input id="idInput" class="field" type="text" placeholder="Enter your Examinee ID (e.g., 2027001)" autocomplete="off">
+  <input id="pwInput" class="field" type="password" placeholder="Enter your one-time password" autocomplete="off">
+  <div style="margin-top:4px;">
     <button class="secondary" id="testCamBtn" onclick="testCamera()">1. Test Camera</button>
     <button id="startBtn" onclick="startExam()" disabled>2. Unlock &amp; Start Exam</button>
   </div>
@@ -139,9 +141,7 @@
   <div id="netWarn" class="warn">Connection lost — keep answering normally. Your answers and timer are saved locally and will auto-upload when internet returns.</div>
   <div id="camWarn" class="warn">Camera feed lost! Please keep your webcam turned on during the exam.</div>
 
-  <!-- Numbered Question Buttons (Green = Answered, Blue Outline = Current) -->
   <div id="qNavWrap"></div>
-
   <div id="itemsWrap"></div>
 
   <div class="navRow">
@@ -167,9 +167,9 @@
 
 <script>
 const API_URL = "https://script.google.com/macros/s/AKfycbw-tMCI8HGgyGOyjoMSuRD2obAeOSbpofkgWAhebJXN5BvCjos_SbS66LiEyITdN54x/exec";
-const STORE_KEY = "EXAM_STATE_V4";
+const STORE_KEY = "EXAM_STATE_V5";
 const SNAP_INTERVAL_MS = 3 * 60 * 1000;
-const MAX_SNAPSHOTS = 15;
+const MAX_SNAPSHOTS = 10;
 
 let state = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
 let timerInt = null;
@@ -181,11 +181,7 @@ let examActive = false;
 function logViolation(type, detail) {
   if (!examActive || !state) return;
   if (!state.violations) state.violations = [];
-  state.violations.push({
-    time: new Date().toLocaleTimeString(),
-    type,
-    detail: detail || ""
-  });
+  state.violations.push({ time: new Date().toLocaleTimeString(), type, detail: detail || "" });
   saveState();
   const badge = document.getElementById("vBadge");
   if (badge) {
@@ -215,16 +211,9 @@ window.addEventListener("blur", () => {
 document.addEventListener("fullscreenchange", () => {
   if (!examActive) return;
   const inFS = !!document.fullscreenElement;
-  const examCard = document.getElementById("examView");
-  const overlay = document.getElementById("fsOverlay");
-  if (!inFS) {
-    examCard.classList.add("blurred");
-    overlay.style.display = "flex";
-    logViolation("EXIT_FULLSCREEN", "Exited fullscreen mode");
-  } else {
-    examCard.classList.remove("blurred");
-    overlay.style.display = "none";
-  }
+  document.getElementById("examView").classList.toggle("blurred", !inFS);
+  document.getElementById("fsOverlay").style.display = inFS ? "none" : "flex";
+  if (!inFS) logViolation("EXIT_FULLSCREEN", "Exited fullscreen mode");
 });
 
 async function reenterFullscreen() {
@@ -240,7 +229,7 @@ window.addEventListener("load", async () => {
   if (state && state.sections && !state.submitted) {
     examActive = true;
     await initCamera().catch(() => { toggleWarn("camWarn", true); logViolation("CAMERA_LOST", "Camera unavailable on resume"); });
-    applyWatermark(state.watermarkText || state.password);
+    applyWatermark(state.watermarkText || state.examineeNumber);
     showView("examView");
     renderCurrentQuestion();
     startSnapshots();
@@ -282,7 +271,7 @@ async function testCamera() {
     }
 
     cameraVerified = true;
-    okEl.textContent = "Camera verified! Your video feed looks good. Enter your password and click Unlock & Start Exam.";
+    okEl.textContent = "Camera verified! Enter your Examinee ID and password, then click Unlock & Start Exam.";
     okEl.style.display = "block";
     document.getElementById("startBtn").disabled = false;
   } catch (e) {
@@ -304,7 +293,7 @@ function takeSnapshot() {
   const vid = document.getElementById("camVideo");
   const canvas = document.getElementById("snapCanvas");
   canvas.getContext("2d").drawImage(vid, 0, 0, canvas.width, canvas.height);
-  const dataUrl = canvas.toDataURL("image/jpeg", 0.55);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.45);
   const ts = new Date().toISOString().replace(/[:.]/g, "-");
   state.snapshots.push({ ts, dataUrl });
   saveState();
@@ -335,14 +324,20 @@ function applyWatermark(text) {
 
 async function startExam() {
   if (!cameraVerified) return showErr("Please test and verify your camera first.");
-  const pw = document.getElementById("pwInput").value.trim();
-  if (!pw) return showErr("Please enter your password.");
+  const exId = document.getElementById("idInput").value.trim();
+  const pw   = document.getElementById("pwInput").value.trim();
+  if (!exId || !pw) return showErr("Please enter both your Examinee ID and your password.");
   document.getElementById("startBtn").disabled = true;
 
   try {
     const res = await fetch(API_URL, {
       method: "POST",
-      body: JSON.stringify({ action: "login", password: pw, resumeToken: state ? state.sessionToken : "" })
+      body: JSON.stringify({
+        action: "login",
+        examineeNumber: exId,
+        password: pw,
+        resumeToken: state ? state.sessionToken : ""
+      })
     });
     const data = await res.json();
     if (!data.ok) {
@@ -350,8 +345,9 @@ async function startExam() {
       return showErr(data.error);
     }
 
-    const wm = `${data.examineeNumber || pw} | ${data.email || data.examType}`;
+    const wm = `${data.examineeNumber} | ${data.examType}`;
     state = {
+      examineeNumber: data.examineeNumber,
       password: pw,
       sessionToken: data.sessionToken,
       examType: data.examType,
@@ -389,12 +385,8 @@ function renderQNav() {
     btn.type = "button";
     btn.textContent = idx + 1;
     btn.className = "qNavBtn";
-    if (state.answers[it.code] && String(state.answers[it.code]).trim() !== "") {
-      btn.classList.add("answered");
-    }
-    if (idx === state.qIdx) {
-      btn.classList.add("current");
-    }
+    if (state.answers[it.code] && String(state.answers[it.code]).trim() !== "") btn.classList.add("answered");
+    if (idx === state.qIdx) btn.classList.add("current");
     btn.onclick = () => {
       state.qIdx = idx;
       saveState();
@@ -425,7 +417,6 @@ function renderCurrentQuestion() {
   const wrap = document.getElementById("itemsWrap");
   wrap.innerHTML = "";
 
-  // Show Reading Comprehension passage / help text if present
   if (it.passage && it.passage.trim() !== "") {
     const pBox = document.createElement("div");
     pBox.className = "passageBox";
@@ -433,7 +424,6 @@ function renderCurrentQuestion() {
     wrap.appendChild(pBox);
   }
 
-  // Show ICAR-60 image if present
   if (it.imageUrl && it.imageUrl.trim() !== "") {
     const iBox = document.createElement("div");
     iBox.className = "qImgBox";
@@ -453,11 +443,7 @@ function renderCurrentQuestion() {
   if (it.type === "TEXT") {
     const ta = document.createElement("textarea");
     ta.value = state.answers[it.code] || "";
-    ta.oninput = () => {
-      state.answers[it.code] = ta.value;
-      saveState();
-      renderQNav();
-    };
+    ta.oninput = () => { state.answers[it.code] = ta.value; saveState(); renderQNav(); };
     div.appendChild(ta);
   } else {
     it.options.forEach(opt => {
@@ -466,11 +452,7 @@ function renderCurrentQuestion() {
       const r = document.createElement("input");
       r.type = "radio"; r.name = it.code; r.value = opt;
       r.checked = state.answers[it.code] === opt;
-      r.onchange = () => {
-        state.answers[it.code] = opt;
-        saveState();
-        renderQNav(); // immediately turns button green!
-      };
+      r.onchange = () => { state.answers[it.code] = opt; saveState(); renderQNav(); };
       lbl.appendChild(r);
       lbl.appendChild(document.createTextNode(" " + opt));
       div.appendChild(lbl);
@@ -492,22 +474,12 @@ function tickTimer() {
 }
 
 function goPrevQ() {
-  if (state.qIdx > 0) {
-    state.qIdx--;
-    saveState();
-    window.scrollTo(0, 0);
-    renderCurrentQuestion();
-  }
+  if (state.qIdx > 0) { state.qIdx--; saveState(); window.scrollTo(0, 0); renderCurrentQuestion(); }
 }
 
 function goNextQ() {
   const sec = state.sections[state.secIdx];
-  if (state.qIdx < sec.items.length - 1) {
-    state.qIdx++;
-    saveState();
-    window.scrollTo(0, 0);
-    renderCurrentQuestion();
-  }
+  if (state.qIdx < sec.items.length - 1) { state.qIdx++; saveState(); window.scrollTo(0, 0); renderCurrentQuestion(); }
 }
 
 function confirmAdvanceSection() {
@@ -556,6 +528,7 @@ async function trySubmit() {
       method: "POST",
       body: JSON.stringify({
         action: "submit",
+        examineeNumber: state.examineeNumber,
         password: state.password,
         sessionToken: state.sessionToken,
         answers: state.answers,

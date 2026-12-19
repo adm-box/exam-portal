@@ -88,6 +88,15 @@
   </div>
 </div>
 
+<div id="confirmSecOverlay" style="position:fixed;inset:0;background:rgba(15,23,42,0.72);display:none;align-items:center;justify-content:center;z-index:10002;">
+  <div style="background:#fff;padding:24px 28px;border-radius:10px;max-width:420px;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.35);">
+    <h3 style="margin-top:0;color:#183059;">Confirm Action</h3>
+    <p id="confirmSecMsg" style="margin-bottom:18px;"></p>
+    <button class="secondary" onclick="closeSecConfirm()" style="margin-right:8px;">Cancel</button>
+    <button onclick="proceedConfirmedSection()">Yes, Proceed</button>
+  </div>
+</div>
+ 
 <!-- LOGIN & CAMERA TEST VIEW -->
 <div class="card" id="loginView">
   <div class="hdr"><span>Admissions Examination Portal</span></div>
@@ -503,10 +512,17 @@ function goNextQ() {
 
 function confirmAdvanceSection() {
   const isLastSec = state.secIdx === state.sections.length - 1;
-  const msg = isLastSec
+  document.getElementById("confirmSecMsg").textContent = isLastSec
     ? "Are you sure you want to submit your final exam? You cannot change your answers afterward."
     : "Are you sure you want to finish this section? You will NOT be able to return to this section.";
-  if (confirm(msg)) advanceSection();
+  document.getElementById("confirmSecOverlay").style.display = "flex";
+}
+function closeSecConfirm() {
+  document.getElementById("confirmSecOverlay").style.display = "none";
+}
+function proceedConfirmedSection() {
+  closeSecConfirm();
+  advanceSection();
 }
 
 function advanceSection() {

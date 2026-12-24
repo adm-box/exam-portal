@@ -200,6 +200,8 @@
     border-radius: 6px; background: #fff;
   }
   input.field:focus { outline: none; border-color: #183059; box-shadow: 0 0 0 3px rgba(24, 48, 89, 0.12); }
+  /* Masks access code without triggering Chrome's "Save Password" popup */
+  .maskedField { -webkit-text-security: disc; }
   textarea { width: 100%; min-height: 90px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-family: inherit; font-size: 1rem; }
 
   #loginCamBox { display: none; margin: 12px 0 4px; text-align: center; }
@@ -310,11 +312,11 @@
       <div class="fieldGrid">
         <div>
           <label class="fieldLabel" for="idInput">Examinee ID</label>
-          <input id="idInput" class="field" type="text" placeholder="Enter your Examinee ID" autocomplete="off">
+          <input id="idInput" class="field" type="text" name="examinee_ref_code" placeholder="Enter your Examinee ID" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other">
         </div>
         <div>
           <label class="fieldLabel" for="pwInput">One-Time Access Password</label>
-          <input id="pwInput" class="field" type="password" placeholder="Enter your access password" autocomplete="off">
+          <input id="pwInput" class="field maskedField" type="text" name="access_pass_token" placeholder="Enter your access password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other">
         </div>
       </div>
       <button type="button" class="primaryFull" id="startBtn" onclick="startExam()" disabled>Unlock &amp; Start Examination</button>
@@ -377,6 +379,7 @@ const SNAP_INTERVAL_MS = 3 * 60 * 1000;
 const CAM_HEALTH_INTERVAL_MS = 30 * 1000; // Check for covered/frozen camera every 30s
 const MAX_SNAPSHOTS = 10;
 const MAX_AWAY_MS = 30 * 60 * 1000; // 30 minutes
+const STARTUP_GRACE_MS = 4000; // 4-second grace period after unlock/resume to prevent false startup blur violations
 
 // Known virtual camera keywords (remove droidcam/iriun/camo/epoccam/ivcam if you allow phone webcams)
 const VIRTUAL_CAM_KEYWORDS = [
@@ -394,6 +397,7 @@ let expiredRetryInt = null;
 let camStream = null;
 let cameraVerified = false;
 let examActive = false;
+let examGraceUntil = 0;
 let isAdvancing = false;
 let isSubmittingFinal = false;
 let isUploadingExpired = false;
@@ -409,6 +413,80 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function isInvalidSessionError(errText) {
+  return /session\s*(expired|invalid)|invalid\s*(session|password|token|credentials)|not\s*found|revoked|deleted/i.test(String(errText || ""));
+}
+
+/* Clears stuck/invalidated session and returns cleanly to Welcome Screen */
+function clearInvalidatedSession(serverMsg) {
+  if (timerInt) clearInterval(timerInt);
+  if (expiredRetryInt) clearInterval(expiredRetryInt);
+  timerInt = null;
+  expiredRetryInt = null;
+  examActive = false;
+  isAdvancing = false;
+  isSubmittingFinal = false;
+  isUploadingExpired = false;
+
+  stopCamera();
+  closeAlertModal();
+  closeSecConfirm();
+  document.getElementById("watermarkLayer").style.display = "none";
+  document.getElementById("fsOverlay").style.display = "none";
+  document.getElementById("examView").classList.remove("blurred");
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  }
+
+  localStorage.removeItem(STORE_KEY);
+  state = null;
+
+  showView("doneView");
+  const msg = document.getElementById("doneMsg");
+  msg.className = "warn";
+  msg.style.display = "block";
+  msg.innerHTML =
+    `<strong>Session Cleared</strong><br><br>` +
+    `Your exam session is no longer active on the server (${escapeHtml(serverMsg || "Session expired or reset")}). ` +
+    `Local browser data has been cleared so you can sign in again cleanly.<br><br>` +
+    `<button type="button" onclick="resetToWelcome()">Return to Welcome Screen</button>`;
+}
+
+function resetToWelcome() {
+  if (timerInt) clearInterval(timerInt);
+  if (expiredRetryInt) clearInterval(expiredRetryInt);
+  timerInt = null;
+  expiredRetryInt = null;
+  examActive = false;
+  cameraVerified = false;
+  isAdvancing = false;
+  isSubmittingFinal = false;
+  isUploadingExpired = false;
+
+  stopCamera();
+  closeAlertModal();
+  closeSecConfirm();
+  localStorage.removeItem(STORE_KEY);
+  state = null;
+
+  document.getElementById("watermarkLayer").style.display = "none";
+  document.getElementById("fsOverlay").style.display = "none";
+  document.getElementById("examView").classList.remove("blurred");
+  document.getElementById("vBadge").style.display = "none";
+  document.getElementById("loginCamBox").style.display = "none";
+  document.getElementById("loginErr").style.display = "none";
+  document.getElementById("camStatusInfo").style.display = "none";
+  document.getElementById("camStatusOk").style.display = "none";
+  document.getElementById("idInput").value = "";
+  document.getElementById("pwInput").value = "";
+  document.getElementById("startBtn").disabled = true;
+
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  }
+  showView("loginView");
 }
 
 /* Custom in-page modal (never uses native alert(), so fullscreen is never exited) */
@@ -482,10 +560,14 @@ setInterval(() => {
 }, 2000);
 
 document.addEventListener("visibilitychange", () => {
-  if (examActive && document.hidden) logViolation("TAB_SWITCH", "Left exam tab or minimized window");
+  if (examActive && document.hidden && Date.now() >= examGraceUntil) {
+    logViolation("TAB_SWITCH", "Left exam tab or minimized window");
+  }
 });
 window.addEventListener("blur", () => {
-  if (examActive) logViolation("WINDOW_BLUR", "Switched window (Alt+Tab / clicked outside)");
+  if (examActive && Date.now() >= examGraceUntil) {
+    logViolation("WINDOW_BLUR", "Switched window (Alt+Tab / clicked outside)");
+  }
 });
 
 document.addEventListener("fullscreenchange", () => {
@@ -493,7 +575,9 @@ document.addEventListener("fullscreenchange", () => {
   const inFS = !!document.fullscreenElement;
   document.getElementById("examView").classList.toggle("blurred", !inFS);
   document.getElementById("fsOverlay").style.display = inFS ? "none" : "flex";
-  if (!inFS) logViolation("EXIT_FULLSCREEN", "Exited fullscreen mode");
+  if (!inFS && Date.now() >= examGraceUntil) {
+    logViolation("EXIT_FULLSCREEN", "Exited fullscreen mode");
+  }
 });
 
 async function reenterFullscreen() {
@@ -553,7 +637,6 @@ function detectVirtualCameraLabel(stream) {
   if (!track || !track.label) return null;
   const lower = track.label.toLowerCase();
   for (const kw of VIRTUAL_CAM_KEYWORDS) {
-    // Match whole word for short tokens like "obs", substring for multi-char names
     if (kw.length <= 4) {
       const re = new RegExp(`\\b${kw}\\b`, "i");
       if (re.test(lower)) return track.label;
@@ -573,7 +656,6 @@ function captureFrameMetrics(videoEl) {
   ctx.drawImage(videoEl, 0, 0, w, h);
   const data = ctx.getImageData(0, 0, w, h).data;
 
-  // Sample an 80x60 grayscale grid (every 4th pixel)
   const step = 4;
   const gw = Math.floor(w / step);
   const gh = Math.floor(h / step);
@@ -599,7 +681,6 @@ function captureFrameMetrics(videoEl) {
   const variance = Math.max(0, (sumSq / n) - (mean * mean));
   const stdDev = Math.sqrt(variance);
 
-  // Spatial edge detail: average difference between adjacent grid cells
   let edgeSum = 0;
   let edgeCount = 0;
   for (let y = 0; y < gh - 1; y++) {
@@ -654,6 +735,17 @@ function waitForVideoReady(videoEl, timeoutMs) {
 }
 
 window.addEventListener("load", async () => {
+  // Admin / proctor instant reset shortcut: ?reset=1
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("reset") === "1") {
+    localStorage.removeItem(STORE_KEY);
+    state = null;
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+    return;
+  }
+
   if (!state) return;
 
   // 1. If a >30-min expired session still has queued answers to send, upload them first
@@ -681,6 +773,7 @@ window.addEventListener("load", async () => {
     }
 
     examActive = true;
+    examGraceUntil = Date.now() + STARTUP_GRACE_MS;
     lastSavedAt = Date.now();
     await initCamera().catch(() => {
       toggleWarn("camWarn", true, "Camera feed lost! Please keep your webcam turned on during the exam.");
@@ -740,7 +833,6 @@ async function testCamera() {
       return;
     }
 
-    // Wait briefly for camera auto-exposure to settle
     await new Promise(r => setTimeout(r, 700));
 
     // 2. Covered / dark / flat-surface check on initial frame
@@ -775,20 +867,17 @@ async function testCamera() {
 
     infoEl.style.display = "none";
 
-    // Re-check final frame in case they covered the lens mid-check
     const finalObstructionErr = evaluateObstruction(lastMetrics);
     if (finalObstructionErr) {
       showErr(finalObstructionErr);
       return;
     }
 
-    // Reject completely static / frozen picture feed
     if (maxDiffFromFirst < 0.45 && maxStepDiff < 0.35) {
       showErr("Static or frozen camera image detected. Picture feeds and virtual cameras are not allowed. Use a live physical webcam and try again.");
       return;
     }
 
-    // Require clear live movement (nod or wave)
     if (maxDiffFromFirst < 2.6) {
       showErr("No live movement detected. Please slightly nod your head or wave your hand in front of the camera during the 2-second test, then click Test & Verify Camera again.");
       return;
@@ -918,8 +1007,10 @@ function applyWatermark(text) {
 
 async function startExam() {
   if (!cameraVerified) return showErr("Please test and verify your camera first.");
-  const exId = document.getElementById("idInput").value.trim();
-  const pw   = document.getElementById("pwInput").value.trim();
+  const idEl = document.getElementById("idInput");
+  const pwEl = document.getElementById("pwInput");
+  const exId = idEl.value.trim();
+  const pw   = pwEl.value.trim();
   if (!exId || !pw) return showErr("Please enter both your Examinee ID and your access password.");
   document.getElementById("startBtn").disabled = true;
 
@@ -938,6 +1029,10 @@ async function startExam() {
       document.getElementById("startBtn").disabled = false;
       return showErr(data.error);
     }
+
+    // Clear input fields before switching views to prevent browser password-save prompts
+    idEl.value = "";
+    pwEl.value = "";
 
     const wm = `${data.examineeNumber} | ${data.examType}`;
     state = {
@@ -962,6 +1057,7 @@ async function startExam() {
     };
     saveState();
     examActive = true;
+    examGraceUntil = Date.now() + STARTUP_GRACE_MS;
     lastSavedAt = Date.now();
     document.getElementById("camPreviewBox").style.display = "block";
     applyWatermark(wm);
@@ -1072,7 +1168,6 @@ function renderCurrentQuestion() {
 function tickTimer() {
   if (!state || !examActive) return;
 
-  // Detect laptop sleep / frozen tab > 30 minutes BEFORE updating lastActiveMs
   if (state.lastActiveMs && (Date.now() - state.lastActiveMs) > MAX_AWAY_MS) {
     clearInterval(timerInt);
     handleExpiredSession("Inactive or device sleep > 30 minutes; partial answers auto-submitted");
@@ -1174,6 +1269,7 @@ async function advanceSection() {
         examineeNumber: state.examineeNumber,
         password: state.password,
         sessionToken: state.sessionToken,
+        examType: state.examType,
         completedSectionOrder: completedOrder,
         answers: sectionAnswers
       })
@@ -1181,10 +1277,17 @@ async function advanceSection() {
     const data = await res.json();
     if (!data.ok) {
       isAdvancing = false;
-      state.pendingSectionAdvance = false;
-      saveState(true);
       btn.disabled = false;
       btn.textContent = "Finish Section";
+
+      // If admin deleted or reset the Passwords row, clear localStorage immediately so user isn't stuck
+      if (isInvalidSessionError(data.error)) {
+        clearInvalidatedSession(data.error);
+        return;
+      }
+
+      state.pendingSectionAdvance = false;
+      saveState(true);
       showAlertModal(
         "Could Not Save Section",
         "Server message: " + (data.error || "Unknown error") + ". Please try again.",
@@ -1196,7 +1299,6 @@ async function advanceSection() {
       return;
     }
 
-    // ERASE completed section & its answers from localStorage immediately
     isAdvancing = false;
     state.pendingSectionAdvance = false;
     state.offlineSinceMs = null;
@@ -1273,12 +1375,10 @@ function handleExpiredSession(reason) {
     detail: reason || "Away > 30 minutes"
   });
 
-  // Immediately strip question items from localStorage for exam security
   if (state.currentSection) {
     state.currentSection = { order: secOrd, title: state.currentSection.title || "", items: [] };
   }
 
-  // If no answers were entered in a non-final section, clear immediately
   if (!hasAnswers && !lastSec) {
     localStorage.removeItem(STORE_KEY);
     state = null;
@@ -1286,7 +1386,6 @@ function handleExpiredSession(reason) {
     return;
   }
 
-  // Keep only the upload payload until the server confirms receipt
   state.pendingExpiredUpload = true;
   state.expiredMeta = {
     examineeNumber: exNum,
@@ -1323,6 +1422,7 @@ async function tryUploadExpiredSection() {
           examineeNumber: state.examineeNumber,
           password: state.password,
           sessionToken: state.sessionToken,
+          examType: state.examType,
           completedSectionOrder: meta.sectionOrder,
           answers: state.answers || {},
           snapshots: state.snapshots || [],
@@ -1333,6 +1433,7 @@ async function tryUploadExpiredSection() {
           examineeNumber: state.examineeNumber,
           password: state.password,
           sessionToken: state.sessionToken,
+          examType: state.examType,
           completedSectionOrder: meta.sectionOrder,
           answers: state.answers || {}
         };
@@ -1351,6 +1452,10 @@ async function tryUploadExpiredSection() {
       showExpiredNotice(meta.examineeNumber, meta.sectionOrder, true);
     } else {
       isUploadingExpired = false;
+      if (isInvalidSessionError(data.error)) {
+        clearInvalidatedSession(data.error);
+        return;
+      }
       msg.className = "warn";
       msg.style.display = "block";
       msg.innerHTML =
@@ -1411,6 +1516,7 @@ async function trySubmit() {
         examineeNumber: state.examineeNumber,
         password: state.password,
         sessionToken: state.sessionToken,
+        examType: state.examType,
         completedSectionOrder: state.currentSection ? state.currentSection.order : 0,
         answers: state.answers || {},
         snapshots: state.snapshots || [],
@@ -1445,6 +1551,10 @@ async function trySubmit() {
       }, 1000);
     } else {
       isSubmittingFinal = false;
+      if (isInvalidSessionError(data.error)) {
+        clearInvalidatedSession(data.error);
+        return;
+      }
       msg.className = "warn";
       msg.style.display = "block";
       msg.innerHTML =
